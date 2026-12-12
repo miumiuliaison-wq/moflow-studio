@@ -49,7 +49,7 @@ class Production:
         if previous:
             if json.loads(previous[0]['payload'])['request']!=body.model_dump():raise ValueError('同一请求 ID 不能用于不同条件')
             return self.get(previous[0]['id'])
-        for asset,kind in [(body.reference_asset,'video'),(body.clothing_asset,'image')]:
+        for asset,kind in [(body.reference_asset,'video'),(body.clothing_asset,'image'),(body.character_asset,'image')]:
             if asset and not self.db.query('SELECT id FROM assets WHERE id=? AND kind=?',(asset,kind)):raise ValueError('参考素材不存在或类型不符')
         identifier=uid();payload={'request':body.model_dump(),'preferences':preferences(self.db).model_dump(),
             'config':config.model_dump(),'origin':'mcp' if mcp else 'desktop','current':0,'stage':'research','items':[{} for _ in range(body.count)],'research':{},'started':now()}
@@ -126,22 +126,43 @@ class Production:
         else:raise ValueError('未知任务操作')
         return self.get(identifier)
 
+    def _rh_only(self,r):
+        return bool(r.get('runninghub_only'))
+
+    def _local_prompt(self,p,r):
+        pref=p['preferences']
+        parts=[pref['appearance'],pref['wardrobe'],pref['framing']]
+        if r.get('notes'):parts.append(r['notes'])
+        positive='；'.join(x.strip('；。 ') for x in parts if x and x.strip())+'。自然真实摄影风格，皮肤纹理细腻，发丝自然，无AI塑料感，单人全身9:16竖屏。'
+        negative=['无畸形手指','无多手多脚','无画面模糊','无AI塑料皮肤','无过度磨皮','无多人入镜','无面部遮挡','无文字水印']
+        return Prompt(positive=positive,negative=negative,uncertainties=[])
+
     async def advance(self,state):
         identifier=state['batch'];self.check(identifier);row=self.get(identifier);p=row['payload'];r=p['request'];index=p['current'];stage=p['stage']
         if stage=='complete':return {**state,'done':True}
-        self.db.check_space();item=p['items'][index]
+        self.db.check_space();item=p['items'][index];rh_only=self._rh_only(r)
         if stage=='research':
-            if not r['ds_budget'] or not r['rh_budget']:raise BudgetRequired('请填写本批 DeepSeek（USD）与 RunningHub 预算后恢复')
+            if rh_only:
+                if not r['rh_budget']:raise BudgetRequired('请填写本批 RunningHub 预算后恢复')
+            else:
+                if not r['ds_budget'] or not r['rh_budget']:raise BudgetRequired('请填写本批 DeepSeek（USD）与 RunningHub 预算后恢复')
             await self.preflight(p)
             research=await self.research(p);p['research']=research;p['stage']='reference'
         elif stage=='reference':
             item['reference']=await self.reference(identifier,p,index);p['stage']='prompt'
         elif stage=='prompt':
-            clothing=self.asset(r['clothing_asset']) if r['clothing_asset'] else None
-            reverse=await self.engine.models.reverse(clothing['path']) if clothing else None
-            prompt=await self.engine.models.request('为原创成年女性舞蹈角色编写中文图像生成提示词。单人全身、头顶到双脚完整、9:16、正常光线、真实摄影。五官和发型适当变化，保持成年形象。严格遵守制作档案：'+json.dumps(p['preferences'],ensure_ascii=False)+'；本条序号：'+str(index+1)+'；参考近期检索事实，不捏造品牌或热度：'+json.dumps(p['research'].get('fashion',[]),ensure_ascii=False)[:9000]+'；服装视觉参考：'+(reverse.positive if reverse else '无，直接设计裙装')+'；补充要求：'+r['notes']+'。negative只包含以“无”开头的视觉缺陷。',Prompt)
-            prompt.negative=[s if s.startswith('无') else '无'+s for s in prompt.negative]
-            item['prompt']=prompt.model_dump();item['prompt_path']=self.write_prompt(identifier,index,p,prompt,reverse);p['stage']='image'
+            if r.get('character_asset'):
+                item['image']=r['character_asset']
+                p['stage']='dress' if r.get('clothing_asset') else 'motion'
+            elif rh_only:
+                prompt=self._local_prompt(p,r)
+                item['prompt']=prompt.model_dump();item['prompt_path']=self.write_prompt(identifier,index,p,prompt,None);p['stage']='image'
+            else:
+                clothing=self.asset(r['clothing_asset']) if r['clothing_asset'] else None
+                reverse=await self.engine.models.reverse(clothing['path']) if clothing else None
+                prompt=await self.engine.models.request('为原创成年女性舞蹈角色编写中文图像生成提示词。单人全身、头顶到双脚完整、9:16、正常光线、真实摄影。严格遵守制作档案：'+json.dumps(p['preferences'],ensure_ascii=False)+'；本条序号：'+str(index+1)+'；参考近期检索事实，不捏造品牌或热度：'+json.dumps(p['research'].get('fashion',[]),ensure_ascii=False)[:9000]+'；服装视觉参考：'+(reverse.positive if reverse else '无，直接设计裙装')+'；补充要求：'+r['notes']+'。negative只包含以“无”开头的视觉缺陷。',Prompt)
+                prompt.negative=[s if s.startswith('无') else '无'+s for s in prompt.negative]
+                item['prompt']=prompt.model_dump();item['prompt_path']=self.write_prompt(identifier,index,p,prompt,reverse);p['stage']='image'
         elif stage in {'image','dress','motion'}:
             config=settings(self.db);binding=getattr(config,stage)
             if stage=='dress' and not r['clothing_asset']:p['stage']='motion'
@@ -162,8 +183,11 @@ class Production:
                 for a in results:
                     asset=self.asset(a)
                     if asset['kind']!=kind:continue
-                    analysis=await self.analyze(a,p,full=kind=='image')
-                    if self.accepts(analysis,full=kind=='image'):valid.append(a)
+                    if rh_only:
+                        valid.append(a)
+                    else:
+                        analysis=await self.analyze(a,p,full=kind=='image')
+                        if self.accepts(analysis,full=kind=='image'):valid.append(a)
                 if not valid:
                     item[stage+'_attempt']=attempt+1
                     self.persist(identifier,p,'生成素材未通过检查')
@@ -202,14 +226,16 @@ class Production:
     async def preflight(self,p):
         # Only non-billable reads: do not spend on analysis before generation is configured.
         self.rh.key()
-        config=settings(self.db);r=p['request']
-        for role in ('text','vision'):
-            model=getattr(self.db.settings(),role+'_model')
-            if not model.model:raise ModelRequired('请先配置文本与视觉模型')
-            if model.provider=='deepseek' and role=='vision' and model.model!='deepseek-flash':raise ModelRequired('当前视觉配置请选择 deepseek-flash')
-            if model.model not in await self.engine.models.list(role):raise ModelRequired('所选模型不在服务可用列表：'+model.model)
+        config=settings(self.db);r=p['request'];rh_only=self._rh_only(r)
+        if not rh_only:
+            for role in ('text','vision'):
+                model=getattr(self.db.settings(),role+'_model')
+                if not model.model:raise ModelRequired('请先配置文本与视觉模型')
+                if model.provider=='deepseek' and role=='vision' and model.model!='deepseek-flash':raise ModelRequired('当前视觉配置请选择 deepseek-flash')
+                if model.model not in await self.engine.models.list(role):raise ModelRequired('所选模型不在服务可用列表：'+model.model)
         await self.rh.check()
-        for stage,required in [('image',{'positive'}),('motion',{'character','video'})]+([('dress',{'character','clothing'})] if r['clothing_asset'] else []):
+        required_stages=([('image',{'positive'})] if not r.get('character_asset') else [])+[('motion',{'character','video'})]+([('dress',{'character','clothing'})] if r['clothing_asset'] else [])
+        for stage,required in required_stages:
             binding=getattr(config,stage);schema=await self.rh.schema(binding.app_id)
             keys={n['key'] for n in schema['nodes']}
             if binding.schema_hash!=schema['hash'] or not required.issubset(binding.fields) or any(v not in keys for v in binding.fields.values()) or any(k not in keys for k in binding.defaults):
@@ -222,23 +248,24 @@ class Production:
             if price['unit']!=r['rh_unit']:raise BudgetRequired('应用计费单位与本批 RunningHub 预算不符')
 
     async def research(self,p):
-        pref=p['preferences'];account=p['request']['account'];dance=[]
+        pref=p['preferences'];account=p['request']['account'];dance=[];rh_only=self._rh_only(p['request'])
         if not p['request']['reference_asset']:
             dance=rank_candidates(await self.engine.platform.recommendation_search(pref['dance_keyword'],account))
             if not dance:raise Waiting('实际搜索没有近7天且互动量达标的舞蹈候选，请稍后重试或选择已有视频')
         fashion=[]
-        for keyword in pref['fashion_keywords'][:2]:
-            rows=await self.engine.platform.search(keyword,account,count=12)
-            cutoff=datetime.now(timezone.utc).timestamp()-7*86400
-            for row in rows:
-                if not row.get('published') or row['published']<cutoff:continue
-                fashion.append({'keyword':keyword,'title':row.get('title',''),'source':row.get('source') or 'https://www.douyin.com/video/'+str(row['id']),'published':row['published'],'stats':row.get('stats',{}),'retrieved':now()})
+        if not rh_only:
+            for keyword in pref['fashion_keywords'][:2]:
+                rows=await self.engine.platform.search(keyword,account,count=12)
+                cutoff=datetime.now(timezone.utc).timestamp()-7*86400
+                for row in rows:
+                    if not row.get('published') or row['published']<cutoff:continue
+                    fashion.append({'keyword':keyword,'title':row.get('title',''),'source':row.get('source') or 'https://www.douyin.com/video/'+str(row['id']),'published':row['published'],'stats':row.get('stats',{}),'retrieved':now()})
         # Store metadata only; playback URLs expire and are refreshed from the source later.
         return {'at':now(),'dance':[{k:v for k,v in x.items() if k not in {'urls','images'}} for x in dance],
                 'fashion':fashion,'note':'实际检索候选；穿搭不足时依据现有档案设计，不声称为平台热门榜单。'}
 
     async def reference(self,identifier,p,index):
-        r=p['request'];candidates=[{'asset':r['reference_asset']}] if r['reference_asset'] else p['research']['dance'][:15]
+        r=p['request'];rh_only=self._rh_only(r);candidates=[{'asset':r['reference_asset']}] if r['reference_asset'] else p['research']['dance'][:15]
         used={x.get('reference') for x in p['items'][:index]}
         for candidate in candidates:
             self.check(identifier)
@@ -258,7 +285,7 @@ class Production:
                 if asset['kind']!='video' or a in used:continue
                 probe=await self.engine.probe(asset['path'],True);stream=next(s for s in probe['streams'] if s['codec_type']=='video');duration=float(probe['format']['duration'])
                 if not 8<=duration<=20 or min(stream['width'],stream['height'])<720:continue
-                if self.accepts(await self.analyze(a,p)):return a
+                if rh_only or self.accepts(await self.analyze(a,p)):return a
         raise Waiting('候选视频未通过时长、尺寸或抽帧画面检查；没有用不合格素材填充')
 
     def write_prompt(self,identifier,index,p,prompt,reverse):

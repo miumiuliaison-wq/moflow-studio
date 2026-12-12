@@ -12,6 +12,7 @@ class DraftInput(BaseModel):
     model_config=ConfigDict(extra='forbid')
     title:str=Field('新的舞蹈创作',min_length=1,max_length=120)
     account:str='default'
+    character_asset:str=''
     reference_asset:str=''
     reference_input:str=Field('',max_length=2000)
     clothing_asset:str=''
@@ -20,6 +21,7 @@ class DraftInput(BaseModel):
     rh_budget:float=Field(0,ge=0,le=100000)
     rh_unit:Literal['RH币','USD','CNY']='RH币'
     notes:str=Field('',max_length=3000)
+    runninghub_only:bool=False
 
 class DraftCreate(DraftInput):
     request_id:str=Field(min_length=8,max_length=120)
@@ -36,7 +38,7 @@ class Studio:
 
     def validate_assets(self,body):
         if not self.db.query('SELECT id FROM accounts WHERE id=?',(body.account,)):raise ValueError('账号不存在')
-        for identifier,kind in [(body.reference_asset,'video'),(body.clothing_asset,'image')]:
+        for identifier,kind in [(body.reference_asset,'video'),(body.clothing_asset,'image'),(body.character_asset,'image')]:
             if identifier and not self.db.query('SELECT id FROM assets WHERE id=? AND kind=?',(identifier,kind)):raise ValueError('参考素材不存在或类型不匹配')
 
     def environment(self):
@@ -70,16 +72,21 @@ class Studio:
             old=self.db.query('SELECT id FROM productions WHERE request_id=?',('studio:'+r['id'],))
             if old:r['production_id']=old[0]['id']
         issues=[];inputs=r['inputs'];env=env if env is not None else self.environment()
-        if not inputs['ds_budget']:issues.append('填写 DeepSeek 预算')
+        rh_only=bool(inputs.get('runninghub_only'))
+        if not rh_only and not inputs['ds_budget']:issues.append('填写 DeepSeek 预算')
         if not inputs['rh_budget']:issues.append('填写 RunningHub 预算')
         if inputs.get('reference_input') and not inputs['reference_asset']:issues.append('先导入参考链接，等待下载完成')
-        for key in ['reference_asset','clothing_asset']:
-            a=inputs[key]
+        for key in ['reference_asset','clothing_asset','character_asset']:
+            a=inputs.get(key,'')
             if a:
                 rows=self.db.query('SELECT path FROM assets WHERE id=?',(a,))
                 if not rows or not Path(rows[0]['path']).is_file():issues.append('参考素材文件已移动或删除')
-        issues+=env['issues']
-        for stage in ['image','motion']+(['dress'] if inputs['clothing_asset'] else []):
+        if rh_only:
+            issues+=[msg for msg in env['issues'] if 'RunningHub' in msg]
+        else:
+            issues+=env['issues']
+        needed_stages=(['image'] if not inputs.get('character_asset') else [])+['motion']+(['dress'] if inputs['clothing_asset'] else [])
+        for stage in needed_stages:
             issues+=env['stages'][stage]['issues']
             unit=env['stages'][stage]['unit']
             if unit and unit!=inputs['rh_unit']:issues.append('应用计费单位与项目预算不符')

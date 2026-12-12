@@ -1,0 +1,26 @@
+# dsh-video-reverse bundle patch
+# 注册主插件（技能同步 + 双眼复核系统提示）与 5 个原生逆向工具。
+
+- insert:
+    - id: dsh-video-reverse
+      name: dsh-video-reverse
+      config:
+        enabled: true
+        pythonExe: "d:\\末流\\.venv\\Scripts\\python.exe"
+        modelsDir: "d:\\末流\\data\\cache\\models"
+        ollamaUrl: "http://127.0.0.1:11434"
+        ollamaModel: ""
+        vlmTimeoutSec: 600
+        workDir: "d:\\末流\\data\\cache\\video_reverse"
+        outputDir: "d:\\末流\\data\\outputs\\video_reverse"
+
+    - id: dsh-video-reverse-tools
+      name: dsh-video-reverse/tools
+      config:
+        pythonExe: "d:\\末流\\.venv\\Scripts\\python.exe"
+        modelsDir: "d:\\末流\\data\\cache\\models"
+        ollamaUrl: "http://127.0.0.1:11434"
+        ollamaModel: ""
+        vlmTimeoutSec: 600
+        workDir: "d:\\末流\\data\\cache\\video_reverse"
+        outputDir: "d:\\末流\\data\\outputs\\video_reverse"

@@ -1,0 +1,22 @@
+# dsh-atelier-bleu bundle patch
+# 注册主插件（技能同步+能力提示）、原生 Agent 工具集与极简克莱茵蓝抽屉 HTTP 桥。
+
+- insert:
+    - id: dsh-atelier-bleu
+      name: dsh-atelier-bleu
+      config:
+        enabled: true
+        repoRoot: "d:\\末流"
+        port: 7861
+
+    - id: dsh-atelier-bleu-tools
+      name: dsh-atelier-bleu/tools
+      config:
+        repoRoot: "d:\\末流"
+        port: 7861
+
+    - id: dsh-atelier-bleu-ui
+      name: dsh-atelier-bleu/ui
+      config:
+        repoRoot: "d:\\末流"
+        port: 7861

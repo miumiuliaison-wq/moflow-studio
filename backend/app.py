@@ -26,7 +26,7 @@ async def lifespan(app):
         try:yield
         finally:await engine.stop()
 
-app=FastAPI(title='墨流 Moflow Studio',version='0.1.0',lifespan=lifespan)
+app=FastAPI(title='Atelier Bleu',version='0.1.0',lifespan=lifespan)
 from .rh_api import router as runninghub_router
 app.include_router(runninghub_router(engine))
 from .production_api import router as production_router
@@ -102,8 +102,19 @@ class SearchInput(BaseModel):
     count:int=Field(20,ge=1,le=100)
     refresh:bool=False
 
+class MultiSearchInput(BaseModel):
+    keyword:str=Field(min_length=1,max_length=500)
+    platform:str='bilibili'
+    count:int=Field(12,ge=1,le=30)
+
 @app.post('/api/v1/search')
 async def search(body:SearchInput):return await engine.platform.search_cache.search(body.keyword,body.account,body.kind,body.count,body.refresh)
+@app.post('/api/v1/multi-search')
+async def multi_search(body:MultiSearchInput):
+    items=await engine.libreget.search(body.keyword,body.platform,body.count)
+    return {'items':items,'search':{'cached':False,'platform':body.platform,'engine':engine.libreget.status()['engine'],'updated':time.time(),'elapsed_ms':0}}
+@app.get('/api/v1/libreget/status')
+async def libreget_status():return engine.libreget.status()
 @app.get('/api/v1/browse/{kind}')
 async def browse(kind:str,account:str='default',target:str='',count:int=30):return {'items':await engine.platform.listing(kind,account,target,min(count,100))}
 @app.get('/api/v1/recommendations')
@@ -341,6 +352,11 @@ async def analytics():
         author=asset['payload'].get('media',{}).get('author') or '未标注';authors[author]=authors.get(author,0)+1
         for tag in asset['payload'].get('analysis',{}).get('tags',[]):keywords[tag]=keywords.get(tag,0)+1
     return {'days':[{'date':(start+timedelta(days=i)).isoformat(),'count':counts.get((start+timedelta(days=i)).isoformat(),0)} for i in range(days)],'authors':[{'id':k,'author':k,'count':v} for k,v in authors.items()],'tags':[{'id':k,'tag':k,'count':v} for k,v in keywords.items()],'states':db.query('SELECT state,COUNT(*) count FROM jobs GROUP BY state'),'bytes':sum(a['bytes'] for a in assets),'imported':sum(a['imported'] for a in assets)}
+
+from .atelier_api import install as install_atelier
+install_atelier(app, engine, vault, SESSION)
+from .explorer_api import router as explorer_router
+app.include_router(explorer_router())
 
 from .mcp_api import mcp_asgi
 app.mount('/mcp',mcp_asgi)

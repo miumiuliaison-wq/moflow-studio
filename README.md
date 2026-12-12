@@ -1,10 +1,14 @@
-# 墨流 · Moflow Studio
+# 末流资源管理器
 
-面向 Windows 的本地素材与 AI 创作工作台。将抖音参考搜索、素材管理、DeepSeek 对话、提示词逆向、RunningHub 收藏应用与创作任务放在同一个黑白灰桌面界面中。
+面向 Windows 的本地图片和视频整理器。打开即进入资源管理器，可浏览原比例瀑布流、批量拖拽归类、导入文件夹、打开灯箱和撤销移动或回收。采集与 DSH 桥接使用现有后端接口。
+
+- [资源管理器使用手册](docs/使用手册.md#末流资源管理器)
+- [高质量主题采集使用手册](docs/高质量主题采集使用手册.md)
+- [安装与开发](docs/安装与开发.md)
 
 **本仓库提供完整业务源码，不含个人 API Key、Cookie、浏览器资料、数据库、素材或编译成品。** 需要自行准备开发环境、账号和模型服务。第三方网站适配可能随页面或接口变化失效。
 
-## 功能与作用
+## 旧版运营界面与后端功能存档
 
 | 页面 | 作用 |
 |---|---|
@@ -22,7 +26,7 @@
 
 没有直播录制功能，不依赖 Better Douyin 程序运行。索引原素材不移动文件。
 
-## 快速开始
+## 旧版工作台操作存档
 
 - 本机已有成品：双击“墨流 Studio”；关闭窗口进入托盘，彻底退出使用托盘 Exit。便携目录中的服务和 `_internal` 必须完整保留。
 - 从本仓库部署：先按 [安装与开发](docs/安装与开发.md)启动，再按 [使用手册](docs/使用手册.md)设置目录、账号和模型。
@@ -60,6 +64,23 @@ docs/            使用与安装文档
 后端默认 `http://127.0.0.1:7861`，开发前端 `http://127.0.0.1:5178`。网页模式没有桌面原生文件定位、内嵌网站和上传桥接能力。MCP 复用业务服务和权限规则，仅供本机使用。
 
 运行目录由 `MOFLOW_DATA` 指定；原默认目录和构建脚本带有开发机 D 盘布局，换电脑应调整。密钥通过 Windows DPAPI 保存在本机，不随源码迁移。详见 [SECURITY.md](SECURITY.md)。
+
+## 高质量主题采集
+
+质量采集按「页面元数据 → 推流潜力排序 → 附件归档与 CPU 质检 → Explorer 和文案库」运行。入口在 `backend/universal_crawler.py`，平台元数据统一为 `CrawledPost`。采集器来自工作区的 `D:/pachong/pachong/omnicrawler`，托管在 `backend/omnicrawler`。`quality_queue.py` 管理 SQLite WAL 队列，`quality_archive.py` 管理流式下载和 SHA256 归档，`quality_vision.py` 汇合宿主的 MediaPipe、OpenCV 和本地语义质检。
+
+在 PowerShell 中从项目根目录运行。请将示例种子替换成与主题相关、允许采集的公开列表页或帖子。
+
+```powershell
+uv sync --extra quality-crawl
+uv run --extra quality-crawl python scripts/moflow_cli.py quality-crawl --theme "通勤 穿搭" --seed "https://example.org/" --run-id commute-01
+```
+
+可重复传入 `--seed`。传入 `--account-id` 可匹配绑定人设的 `style_tags`、`audience_tags` 和禁用词。默认权重、深度、配额与清晰度阈值在 [quality_crawl.json](backend/quality_crawl.json)。CLI 通过 `--config` 读取 JSON 覆盖项，服务通过 `MOFLOW_QUALITY_CONFIG` 加载同一格式。配置中的 `engine` 可选 `browser_channel`（Chrome、Edge 或 Chromium）、`curl_tls_fallback`、`ca_bundle`、`storage_state` 或 `profile_dir`。采用手动授权时同时配置与种子同源的 `auth_probe_url` 和登录后才可见的 `auth_probe_css`。手动登录后用原参数和 `--resume-blocked` 恢复，服务端对应 `resume_blocked: true`。任务遵守站点 robots 规则与 Retry-After。
+
+`POST /api/v1/crawl/quality` 复用本地会话权限，最小请求体包含 `theme` 和 `seeds`，返回 `job_id` 与 `run_id`。已有作业轮询地址为 `GET /api/v1/atelier/jobs/{job_id}`，最终报告为 `GET /api/v1/crawl/quality/{run_id}`。本地报告保存在 `data/quality_crawl/runs/<run_id>/run_report.json`。回流端点 `POST /api/v1/crawl/quality/feedback` 接收账号、发布作品、对应采集参考、观测时间和实际发布指标。CLI 对应 `python -m backend.quality_cli feedback <payload.json>`。
+
+平台分数是公开指标的估计。单次快照标为 `snapshot_per_hour`，观察到可比的历史计数后才标为 `observed_delta_per_hour`。附件要求媒体明确许可，或用户在确认授权后传入 `--confirm-reuse-rights`。默认 `hybrid` 模式在本机视觉模型在线时复核一帧，离线时使用纯 CPU 质检。`strict_vlm` 要求视觉模型确认，`fast_cpu` 直接使用 CPU 质检。报告记录 `semantic_mode_used`。配置和操作详见 [高质量主题采集使用手册](docs/高质量主题采集使用手册.md)。浏览器渲染仅用于页面元数据采集。分轨流媒体和没有公开直链的帖子可进入分数统计，附件阶段记录 `no_direct_media`。
 
 ## 文档与验证
 

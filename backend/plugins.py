@@ -29,14 +29,22 @@ MEDIA=[
  tool('reverse_image','图片逆向正负提示词并保存Markdown',schema(asset_id=TEXT,rewrite={'type':'boolean','default':False}),False),
  tool('runninghub_apps','读取已经同步的RunningHub收藏应用；不提交生成',schema()),
  tool('production_status','读取已有自动生产任务和预算；不修改权限',schema()),
+ tool('anime_crawl','按中文/日文/英文角色名多源爬取高画质二次元全身图并去重入库',schema(character={**TEXT,'minLength':1},target={'type':'integer','minimum':1,'maximum':50,'default':15},full_body={'type':'boolean','default':True}),False),
 ]
 NOTES=[
  tool('note_list','读取本机保存的制作笔记',schema()),
  tool('note_save','根据用户要求保存可编辑制作笔记；不修改权限或预算',schema(title={**TEXT,'minLength':1},text={**TEXT,'minLength':1}),False),
 ]
+PROMPTS=[
+ tool('prompt_sync','从GitHub同步开源高真实度图片/视频提示词库到本地并建索引',schema(),False),
+ tool('prompt_search','检索本地开源与精选写实提示词库',schema(query={**TEXT,'default':''},model={**TEXT,'default':''},count=COUNT)),
+ tool('prompt_compile','按6维反AI味公式编译写实提示词并清洗AI毒词',schema(model={'type':'string','enum':['hailuo_i2v','hailuo_video_edit','flux_kontext','qwen_image_edit'],'default':'hailuo_i2v'},scene={**TEXT,'default':'park_walk'},hairstyle={**TEXT,'default':'ponytail'},outfit_desc={**TEXT,'default':''},action_beats={**TEXT,'default':''})),
+ tool('realism_audit','纯CPU检测图片或视频的AI率、人脸一致性、皮肤塑料度与帧闪烁',schema(media_path={**TEXT,'minLength':1},anchor_path={**TEXT,'default':''},use_sightengine={'type':'boolean','default':False})),
+]
 BUILTINS={
  'moflow.media':{'id':'moflow.media','name':'素材工具箱','version':'1.0.0','description':'本地素材、抖音搜索下载、视觉分析与提示词逆向。','kind':'builtin','tools':MEDIA},
  'moflow.notes':{'id':'moflow.notes','name':'制作笔记','version':'1.0.0','description':'让聊天助手保存、查询本机制作笔记。','kind':'builtin','tools':NOTES},
+ 'moflow.prompts':{'id':'moflow.prompts','name':'写实提示词与AI质检','version':'1.0.0','description':'开源提示词库同步、反AI味6维编译器与纯CPU真实度/人脸一致性检测门禁。','kind':'builtin','tools':PROMPTS},
 }
 
 class PluginManifest(BaseModel):
@@ -189,7 +197,22 @@ class Plugins:
             return {'total':len(apps),'available_count':sum(bool(a['available']) for a in apps),'apps':apps}
         if short=='production_status':
             return {'items':[{'id':a['id'],'state':a['state'],'message':a['message'],'budget':a['budget']} for a in e.production.list()]}
+        if short=='anime_crawl':
+            from scripts.crawl_anime import run_anime_crawl
+            return await asyncio.to_thread(run_anime_crawl,character=args['character'],target=int(args.get('target',15)),full_body=bool(args.get('full_body',True)))
         if short=='note_list':return {'items':db.query('SELECT * FROM chat_notes ORDER BY updated DESC LIMIT 50')}
         if short=='note_save':
             db.execute('INSERT OR REPLACE INTO chat_notes VALUES(?,?,?,?)',(call_id,args['title'],args['text'],now()));return {'saved':True,'id':call_id,'title':args['title']}
+        if short=='prompt_sync':
+            from .prompt_library import sync_community_prompts
+            return await asyncio.to_thread(sync_community_prompts)
+        if short=='prompt_search':
+            from .prompt_library import search_prompts
+            return {'items':search_prompts(args.get('query',''),args.get('model',''),args.get('count',10))}
+        if short=='prompt_compile':
+            from .prompt_library import PromptCompiler
+            return PromptCompiler.compile(model=args.get('model','hailuo_i2v'),scene=args.get('scene','park_walk'),hairstyle=args.get('hairstyle','ponytail'),outfit_desc=args.get('outfit_desc') or 'image0中的日常学院风穿搭',action_beats=args.get('action_beats',''))
+        if short=='realism_audit':
+            from .ai_realism_gate import audit_realism,DEFAULT_ANCHOR
+            return await asyncio.to_thread(audit_realism,args['media_path'],anchor_path=args.get('anchor_path') or DEFAULT_ANCHOR,use_sightengine=bool(args.get('use_sightengine',False)))
         raise ValueError('插件未注册该执行器')

@@ -1,6 +1,8 @@
 """Progressive discovery with transparent local ranking, not the platform feed algorithm."""
 from __future__ import annotations
 import asyncio,re,time
+import hashlib
+from collections import Counter
 from datetime import datetime
 from .core import LoginRequired,now,redact
 
@@ -50,6 +52,78 @@ def rank_candidates(rows,at=None,sort='balanced',limit=18):
         counts[author]=counts.get(author,0)+1;result.append(row)
         if len(result)>=limit:break
     return result
+
+def simhash(value: str) -> int | None:
+    text = "".join(re.findall(r"[^\W_]", value.casefold(), re.UNICODE))
+    if len(text) < 12:
+        return None
+    grams = Counter(text[i:i + 3] for i in range(len(text) - 2))
+    weights = [0] * 64
+    for gram, count in grams.items():
+        fingerprint = int.from_bytes(hashlib.blake2b(gram.encode(), digest_size=8).digest(), "big")
+        for bit in range(64):
+            weights[bit] += count if fingerprint & (1 << bit) else -count
+    return sum(1 << bit for bit, weight in enumerate(weights) if weight > 0)
+
+
+def rank_quality_posts(posts, config, *, at, theme, persona=None, feedback=None):
+    from .viral_ranker import score_traffic
+
+    requested = [t.casefold() for t in re.split(r"[,，、/\s]+", theme) if t]
+    style = list(persona.style_tags) if persona else []
+    audience = list(persona.audience_tags) if persona else []
+    if persona and not style:
+        profile = f"{persona.age_style} {persona.hook_style} {' '.join(persona.catchphrases)}".casefold()
+        style = [tag for tag in ("通勤", "学院", "甜美", "可爱", "运动", "设计师", "复古",
+                                 "日常", "街头", "极简", "cosplay", "lookbook") if tag in profile]
+    groups = [tuple(tag.casefold() for tag in group) for group in (style, audience) if group]
+    blocked_words = [word.casefold() for word in persona.banned_words] if persona else []
+    eligible = []
+    rejected = Counter()
+    for post in posts:
+        blob = f"{post.title} {post.caption_full} {' '.join(post.hashtags)}".casefold()
+        match = sum(sum(tag in blob for tag in group) / len(group) for group in groups) / len(groups) if groups else 0
+        score = score_traffic(post, config, at=at, match=round(match, 3),
+                              feedback=feedback(post) if feedback else 0)
+        if requested and not any(term in blob for term in requested):
+            reason = "theme_mismatch"
+        elif any(word in blob for word in blocked_words) or (groups and not match):
+            reason = "persona_mismatch"
+        else:
+            reason = score["rejection"]
+        if reason:
+            rejected[reason] += 1
+        else:
+            eligible.append(post)
+
+    counts = Counter()
+    fingerprints = []
+    selected = []
+    for post in sorted(eligible, key=lambda p: (-p.viral_score, p.platform, p.post_id)):
+        author = post.author_id or post.author.casefold() or "__unknown__"
+        key = (post.platform, author)
+        if counts[key] >= config.max_per_author:
+            rejected["author_quota"] += 1
+            continue
+        title = re.sub(r"\W+", "", post.title.casefold())
+        title_hash = simhash(title)
+        body_hash = simhash(post.caption_full)
+        same_content = any(
+            (title and title == old_title)
+            or (title_hash is not None and old_head is not None
+                and (title_hash ^ old_head).bit_count() <= config.simhash_distance)
+            or (body_hash is not None and old_body is not None
+                and (body_hash ^ old_body).bit_count() <= config.simhash_distance)
+            for old_title, old_head, old_body in fingerprints
+        )
+        if same_content:
+            rejected["similar_content"] += 1
+            continue
+        counts[key] += 1
+        fingerprints.append((title, title_hash, body_hash))
+        selected.append(post)
+    return selected, dict(rejected)
+
 
 class Recommendations:
     def __init__(self,db,platform):self.db=db;self.platform=platform;self.tasks={};self.errors={}

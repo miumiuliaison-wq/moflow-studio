@@ -17,6 +17,22 @@ contracts.extend([
  {'name':'moflow_create_workflow','description':'创建独立AI工作流计划','inputSchema':{'type':'object','properties':{'plan':{'type':'object'}},'required':['plan']}},
  {'name':'moflow_analyze_asset','description':'对已有素材执行视觉分析','inputSchema':{'type':'object','properties':{'asset_id':{'type':'string'},'requirements':{'type':'string'}},'required':['asset_id']}},
  {'name':'moflow_reverse_image','description':'图片提示词逆向，保存Markdown','inputSchema':{'type':'object','properties':{'asset_id':{'type':'string'},'rewrite':{'type':'boolean'}},'required':['asset_id']}},
+ {'name':'moflow_memory_recommend','description':'读取外置记忆库、历史发布与热点，给出下一条最省额度的选题、路由与发帖频率建议','inputSchema':{'type':'object','properties':{'preferred_route':{'type':'string','enum':['dance','daily_i2v','photo_set']},'remaining_points':{'type':'number'}},'additionalProperties':False}},
+ {'name':'moflow_catalog_list','description':'查看人物母版、服装库、场景库、舞蹈参考库素材列表','inputSchema':{'type':'object','properties':{'category':{'type':'string','enum':['characters','outfits','scenes','dances']},'tag':{'type':'string'}},'additionalProperties':False}},
+ {'name':'moflow_catalog_add','description':'向结构化素材库登记人物、服装、场景或舞蹈素材','inputSchema':{'type':'object','properties':{'file_path':{'type':'string'},'category':{'type':'string','enum':['characters','outfits','scenes','dances']},'tag':{'type':'string'},'title':{'type':'string'},'prompt_hint':{'type':'string'}},'required':['file_path','category','tag'],'additionalProperties':False}},
+ {'name':'moflow_qc_video','description':'纯CPU零额度本地视觉审核视频是否单人、首帧正脸、无挡脸且<=20秒','inputSchema':{'type':'object','properties':{'video_path':{'type':'string'},'use_ollama':{'type':'boolean'},'register_on_pass':{'type':'boolean'},'tag':{'type':'string'}},'required':['video_path'],'additionalProperties':False}},
+ {'name':'moflow_run_recipe','description':'按三路由公式调用 RunningHub v2 生产任务（dance/daily_i2v/photo_set）并写入记忆库','inputSchema':{'type':'object','properties':{'mode':{'type':'string','enum':['dance','daily_i2v','photo_set']},'character_path':{'type':'string'},'outfit_path':{'type':'string'},'scene_path':{'type':'string'},'scene_prompt':{'type':'string'},'motion_prompt':{'type':'string'},'reference_video':{'type':'string'},'seconds':{'type':'integer','minimum':3,'maximum':20},'bounce':{'type':'number'},'topic':{'type':'string'},'outfit_tag':{'type':'string'},'scene_tag':{'type':'string'},'wait':{'type':'boolean'}},'required':['mode'],'additionalProperties':False}},
+ {'name':'moflow_posewear_search','description':'搜索衣姿 PoseWear 12 大图库（服装/场景/姿势/表情/光影/发型等）返回中英文提示词与图片直链','inputSchema':{'type':'object','properties':{'collection':{'type':'string','enum':['costume','anime','scene','light','pose','depth','portrait','expr','hair','dyn','prop','furn']},'keyword':{'type':'string'},'limit':{'type':'integer','minimum':1,'maximum':30}},'additionalProperties':False}},
+ {'name':'moflow_posewear_fetch','description':'从 PoseWear 下载指定参考图到墨流素材库并自动登记','inputSchema':{'type':'object','properties':{'collection':{'type':'string'},'item_id':{'type':'string'},'angle':{'type':'integer'},'tag':{'type':'string'}},'required':['collection','item_id'],'additionalProperties':False}},
+ {'name':'moflow_outfit_crawl','description':'按提示词爬取国内外女性全身服装图（淘宝/京东/拼多多公开CDN索引+花瓣+9大海外Shopify女装站）并本地CPU全身骨骼审核与自动无头裁切入库','inputSchema':{'type':'object','properties':{'prompt':{'type':'string'},'style':{'type':'string','enum':['cute','sexy','dorm','college','all']},'region':{'type':'string','enum':['domestic','intl','all']},'target':{'type':'integer','minimum':1,'maximum':60},'use_ollama':{'type':'boolean'}},'additionalProperties':False}},
+ {'name':'moflow_outfit_qc','description':'对单张本地服装图执行纯CPU全身骨骼检测、风格打标与可选无头裁切','inputSchema':{'type':'object','properties':{'image_path':{'type':'string'},'prompt':{'type':'string'},'use_ollama':{'type':'boolean'},'headless_out':{'type':'string'}},'required':['image_path'],'additionalProperties':False}},
+ {'name':'moflow_prompt_sync','description':'从GitHub同步开源写实图片/视频提示词库到本地索引','inputSchema':{'type':'object','properties':{},'additionalProperties':False}},
+ {'name':'moflow_prompt_search','description':'按关键词与模型检索本地开源提示词库','inputSchema':{'type':'object','properties':{'query':{'type':'string'},'model':{'type':'string'},'limit':{'type':'integer','minimum':1,'maximum':50}},'additionalProperties':False}},
+ {'name':'moflow_prompt_compile','description':'按6维反AI味公式编译Hailuo/Flux/Qwen提示词并自动剔除AI毒词','inputSchema':{'type':'object','properties':{'model':{'type':'string','enum':['hailuo_i2v','hailuo_video_edit','flux_kontext','qwen_image_edit']},'scene':{'type':'string'},'hairstyle':{'type':'string'},'outfit_desc':{'type':'string'},'action_beats':{'type':'string'},'extra_notes':{'type':'string'}},'additionalProperties':False}},
+ {'name':'moflow_realism_audit','description':'纯CPU 4层真实度门禁：检测AI生成率、人脸余弦相似度、塑料肤质、帧闪烁与元数据残留','inputSchema':{'type':'object','properties':{'media_path':{'type':'string'},'anchor_path':{'type':'string'},'max_ai_prob':{'type':'number'},'min_face_sim':{'type':'number'},'use_local_onnx':{'type':'boolean'},'use_sightengine':{'type':'boolean'}},'required':['media_path'],'additionalProperties':False}},
+ {'name':'moflow_realism_polish','description':'对图片应用轻量纯CPU物理光学颗粒与去元数据润色，提升手机实拍质感','inputSchema':{'type':'object','properties':{'src_path':{'type':'string'},'dst_path':{'type':'string'},'grain_sigma':{'type':'number'},'vignette':{'type':'number'}},'required':['src_path'],'additionalProperties':False}},
+ {'name':'moflow_anime_resolve','description':'将中文/日文/英文二次元角色名解析为精确Booru官方角色标签','inputSchema':{'type':'object','properties':{'character':{'type':'string'}},'required':['character'],'additionalProperties':False}},
+ {'name':'moflow_anime_crawl','description':'多源高画质二次元特定角色全身图爬虫（Danbooru/Safebooru/Yande.re/Wallhaven/Bing），自动单人全身过滤、高分辨率打分与dHash去重入库','inputSchema':{'type':'object','properties':{'character':{'type':'string'},'target':{'type':'integer','minimum':1,'maximum':60},'full_body':{'type':'boolean'},'rating':{'type':'string','enum':['safe','sensitive','all']},'extra_tags':{'type':'array','items':{'type':'string'}},'min_width':{'type':'integer'},'min_height':{'type':'integer'}},'required':['character'],'additionalProperties':False}},
 ])
 
 @server.list_tools()
@@ -37,6 +53,78 @@ async def call(name,arguments):
         elif name=='moflow_production_status':result=engine.production.get(a['id']) if a.get('id') else engine.production.list()
         elif name=='moflow_create_workflow':result={'run_id':await engine.create_run(Plan.model_validate(a['plan']))}
         elif name in {'moflow_analyze_asset','moflow_reverse_image'}:result={'job_id':db.job('analyze' if 'analyze' in name else 'reverse',a)}
+        elif name=='moflow_memory_recommend':
+            from .memory_store import MemoryStore
+            from .asset_catalog import AssetCatalog
+            mem=MemoryStore();cat=AssetCatalog()
+            plan=mem.recommend_next_plan(remaining_points=a.get('remaining_points'),preferred_route=a.get('preferred_route'))
+            plan['persona']=mem.persona();plan['available_counts']={k:len(cat.list_items(k)) for k in ('characters','outfits','scenes','dances')}
+            result=plan
+        elif name=='moflow_catalog_list':
+            from .asset_catalog import AssetCatalog
+            result=AssetCatalog().list_items(a.get('category'),a.get('tag'))
+        elif name=='moflow_catalog_add':
+            from .asset_catalog import AssetCatalog
+            result=AssetCatalog().register(a['file_path'],category=a['category'],tag=a['tag'],title=a.get('title',''),prompt_hint=a.get('prompt_hint',''))
+        elif name=='moflow_qc_video':
+            import asyncio
+            from .local_vision_qc import audit_dance_video
+            report=await asyncio.to_thread(audit_dance_video,a['video_path'],use_ollama=bool(a.get('use_ollama',False)))
+            if report['passed'] and a.get('register_on_pass'):
+                from .asset_catalog import AssetCatalog
+                report['registered_asset']=AssetCatalog().register(a['video_path'],category='dances',tag=a.get('tag','gesture'),qc_report=report)
+            result=report
+        elif name=='moflow_run_recipe':
+            import asyncio
+            from .memory_store import MemoryStore
+            from .workflow_runner import WorkflowRunner
+            mem=MemoryStore();char=a.get('character_path') or str((Path(__file__).resolve().parent.parent/mem.persona()['anchor_character']).resolve())
+            result=await asyncio.to_thread(WorkflowRunner(memory=mem).run_recipe,mode=a['mode'],character_path=char,outfit_path=a.get('outfit_path'),scene_path=a.get('scene_path'),scene_prompt=a.get('scene_prompt',''),motion_prompt=a.get('motion_prompt',''),reference_video=a.get('reference_video'),seconds=a.get('seconds',5),bounce=a.get('bounce',0.35),topic=a.get('topic',''),outfit_tag=a.get('outfit_tag',''),scene_tag=a.get('scene_tag',''),wait=bool(a.get('wait',False)))
+        elif name=='moflow_posewear_search':
+            import asyncio
+            from .posewear_adapter import PoseWearAdapter
+            result=await asyncio.to_thread(PoseWearAdapter().search,a.get('collection','costume'),a.get('keyword',''),a.get('limit',10))
+        elif name=='moflow_posewear_fetch':
+            import asyncio
+            from .posewear_adapter import PoseWearAdapter
+            result=await asyncio.to_thread(PoseWearAdapter().download_to_catalog,a['collection'],a['item_id'],a.get('angle',0),a.get('tag','sweet'))
+        elif name=='moflow_outfit_crawl':
+            import asyncio
+            from scripts.crawl_outfits import run_outfit_crawl
+            result=await asyncio.to_thread(run_outfit_crawl,prompt=a.get('prompt',''),style=a.get('style','all'),region=a.get('region','all'),target=a.get('target',10),use_ollama=bool(a.get('use_ollama',False)))
+        elif name=='moflow_outfit_qc':
+            import asyncio
+            from .outfit_qc import audit_outfit_image,make_headless_crop
+            rep=await asyncio.to_thread(audit_outfit_image,a['image_path'],prompt=a.get('prompt',''),use_ollama=bool(a.get('use_ollama',False)))
+            if rep['passed'] and a.get('headless_out'):
+                rep['headless_saved']=make_headless_crop(a['image_path'],a['headless_out'],rep.get('neck_y_ratio'))
+            result=rep
+        elif name=='moflow_prompt_sync':
+            import asyncio
+            from .prompt_library import sync_community_prompts
+            result=await asyncio.to_thread(sync_community_prompts)
+        elif name=='moflow_prompt_search':
+            from .prompt_library import search_prompts
+            result={'items':search_prompts(a.get('query',''),a.get('model',''),a.get('limit',10))}
+        elif name=='moflow_prompt_compile':
+            from .prompt_library import PromptCompiler
+            result=PromptCompiler.compile(model=a.get('model','hailuo_i2v'),scene=a.get('scene','park_walk'),hairstyle=a.get('hairstyle','ponytail'),outfit_desc=a.get('outfit_desc') or 'image0中的日常学院风穿搭',action_beats=a.get('action_beats',''),extra_notes=a.get('extra_notes',''))
+        elif name=='moflow_realism_audit':
+            import asyncio
+            from .ai_realism_gate import audit_realism,DEFAULT_ANCHOR
+            result=await asyncio.to_thread(audit_realism,a['media_path'],anchor_path=a.get('anchor_path') or DEFAULT_ANCHOR,max_ai_prob=float(a.get('max_ai_prob',0.55)),min_face_sim=float(a.get('min_face_sim',0.45)),use_local_onnx=bool(a.get('use_local_onnx',True)),use_sightengine=bool(a.get('use_sightengine',False)))
+        elif name=='moflow_realism_polish':
+            import asyncio
+            from .realism_post import polish_image_realism
+            result=await asyncio.to_thread(polish_image_realism,a['src_path'],a.get('dst_path'),grain_sigma=float(a.get('grain_sigma',2.6)),vignette=float(a.get('vignette',0.06)))
+        elif name=='moflow_anime_resolve':
+            import asyncio
+            from .anime_connectors import resolve_character_tag
+            result=await asyncio.to_thread(resolve_character_tag,a['character'])
+        elif name=='moflow_anime_crawl':
+            import asyncio
+            from scripts.crawl_anime import run_anime_crawl
+            result=await asyncio.to_thread(run_anime_crawl,character=a['character'],target=int(a.get('target',20)),full_body=bool(a.get('full_body',True)),rating=a.get('rating','safe'),extra_tags=a.get('extra_tags'),min_width=int(a.get('min_width',650)),min_height=int(a.get('min_height',900)))
         elif short=='auth_status':result=await engine.platform.status(account)
         elif short=='account_list':result=db.list('accounts')
         elif short=='parse_video':result=await engine.platform.detail(a['input'],account)

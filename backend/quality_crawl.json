@@ -1,0 +1,51 @@
+{
+  "weights": {
+    "default": {"like": 1, "comment": 2, "collect": 3, "share": 4},
+    "douyin": {"like": 1, "comment": 2, "collect": 3, "share": 5},
+    "kuaishou": {"like": 1, "comment": 2, "collect": 3, "share": 5},
+    "xhs": {"like": 1, "comment": 3, "collect": 4, "share": 2},
+    "bilibili": {"like": 1, "comment": 2, "collect": 4, "share": 5, "coin": 4},
+    "commerce": {"sales": 3, "review": 1}
+  },
+  "min_age_hours": 6,
+  "max_age_hours": 168,
+  "min_score": 24,
+  "max_per_author": 2,
+  "simhash_distance": 5,
+  "max_depth": 2,
+  "max_pages": 60,
+  "max_path_pages": 12,
+  "max_retries": 2,
+  "request_interval": 1,
+  "max_media_per_post": 1,
+  "download_concurrency": 4,
+  "per_host_concurrency": 4,
+  "dhash_distance": 6,
+  "require_unoccluded_face": true,
+  "video_mode": "keep_video",
+  "douyin_profile_limit": 4,
+  "douyin_search_limit": 2,
+  "max_file_bytes": 67108864,
+  "disk_quota_bytes": 2147483648,
+  "min_short_edge": 480,
+  "min_sharpness": 25,
+  "min_subject_span": 0.27,
+  "max_video_frames": 1800,
+  "semantic_model": "qwen2.5vl:3b",
+  "vision_mode": "hybrid",
+  "vlm_endpoints": [
+    {"provider": "ollama", "url": "http://127.0.0.1:11434"},
+    {"provider": "openai", "url": "http://127.0.0.1:1234/v1"},
+    {"provider": "openai", "url": "http://127.0.0.1:8080/v1"}
+  ],
+  "bait_pattern": "转发抽奖|评论抽奖|评论区抽|抽奖|点赞领奖|评论领资料|进群领|点击领取|不看后悔|震惊[！!]|全网疯传|统一模板|同款模板|一键套用",
+  "commerce_style_terms": ["买家秀", "实拍", "原创设计", "质感", "剪裁", "设计师", "lookbook"],
+  "commerce_reject_pattern": "白底平铺|白底图|假人模特|模特人台|纯平铺|引流款|店铺引流",
+  "cdn_rules": {
+    "alicdn.com": "ecom",
+    "taobaocdn.com": "ecom",
+    "pddpic.com": "ecom",
+    "360buyimg.com": "ecom",
+    "pbs.twimg.com": "x_original"
+  }
+}

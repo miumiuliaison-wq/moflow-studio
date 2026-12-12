@@ -8,6 +8,7 @@ src-tauri/target/
 src-tauri/binaries/
 build/
 *.spec
+*.zip
 artifacts/
 src-tauri/resources/
 media-tools/

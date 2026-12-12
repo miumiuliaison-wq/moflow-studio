@@ -1,0 +1,48 @@
+{
+  "name": "dsh-video-reverse",
+  "version": "3.0.0",
+  "description": "DeepSeek Harness / AGY 本地视频与提示词高精度逆向插件 v3.0：多尺度2x2高清放大取证 + 已有ONNX域风格/跨镜锁脸 + 3-Pass VQA反幻觉核对 + GitHub社区词库与防漂移/防慢动作自检 + Wan2.2/Hailuo/Kling/Flux多模型编译器（零模型下载）。",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": {
+      "default": "./lib/index.js"
+    },
+    "./tools": "./lib/tools.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "python",
+    "skills",
+    "scripts",
+    "cordis.patch.yml",
+    "package.json"
+  ],
+  "license": "MIT",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "video-reverse",
+    "prompt-reverse",
+    "ollama",
+    "multimodal"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.1"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dshTarget": "0.2.1-rc.2",
+  "dshTargets": [
+    "0.2.1-rc.2",
+    "0.2.1-rc.5"
+  ]
+}

@@ -1,5 +1,6 @@
 import asyncio,hashlib,json,socket,time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from pathlib import Path
 import httpx,pytest,respx
 from PIL import Image
@@ -137,6 +138,7 @@ async def test_deepseek_images_json_usage_and_shared_key(engine,tmp_path,monkeyp
     engine.db.set('settings',Settings(storage_root=str(tmp_path/'media'),reserve_gb=.05,text_model=ModelConfig(provider='deepseek'),vision_model=ModelConfig(provider='deepseek')).model_dump())
     monkeypatch.setattr(SecretVault,'get',lambda self,key:'test-shared-key' if key=='deepseek' else '')
     image=tmp_path/'input.png';Image.new('RGB',(100,100)).save(image)
+    engine.db.set('production_settings', {'ds_price_checked':date.today().isoformat()})
     l=engine.production.ledger;l.configure('batch','deepseek','USD',1);token=inference_budget.set('batch')
     answer={'positive':'这是一张用于测试的完整成年人物摄影图像，单人全身。','negative':['无模糊'],'uncertainties':[]}
     try:
@@ -165,6 +167,7 @@ async def test_cloud_concurrency_two_and_local_serial(engine,tmp_path,monkeypatc
 
 async def test_timeout_holds_budget_and_does_not_immediately_retry(engine,tmp_path,monkeypatch):
     engine.db.set('settings',Settings(storage_root=str(tmp_path/'media'),text_model=ModelConfig(provider='deepseek')).model_dump());monkeypatch.setattr(SecretVault,'get',lambda *a:'test-key')
+    engine.db.set('production_settings', {'ds_price_checked':date.today().isoformat()})
     l=engine.production.ledger;l.configure('batch','deepseek','USD',1);token=inference_budget.set('batch')
     try:
         with respx.mock() as router:

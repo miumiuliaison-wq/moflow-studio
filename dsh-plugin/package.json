@@ -1,0 +1,57 @@
+{
+  "name": "dsh-atelier-bleu",
+  "version": "1.0.0",
+  "description": "Atelier Bleu AI 创作工厂原生 DSH 插件：全流程对话式生成、反重复多账号记忆库、提示词与脚本编写技能、抖音/快手扫码发布与人设评论回复、极简克莱茵蓝内嵌抽屉。",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": {
+      "default": "./lib/index.js"
+    },
+    "./client": "./client.js",
+    "./tools": "./lib/tools.js",
+    "./ui": "./lib/ui.js",
+    "./bridge": "./lib/bridge.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "skills",
+    "client.js",
+    "cordis.patch.yml",
+    "package.json"
+  ],
+  "license": "MIT",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "atelier-bleu",
+    "runninghub",
+    "douyin",
+    "kuaishou"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-ui-slots"
+      ]
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.1"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dshTarget": "0.2.1-rc.2",
+  "dshTargets": [
+    "0.2.1-rc.2",
+    "0.2.1-rc.5"
+  ]
+}

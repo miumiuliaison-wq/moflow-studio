@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use std::{io::{Read, Write},net::{TcpStream,SocketAddr},path::Path,process::{Child,Command},sync::Mutex,time::Duration};
-use tauri::{Emitter,Manager,menu::MenuBuilder,tray::TrayIconBuilder};
+use tauri::{Manager,menu::MenuBuilder,tray::TrayIconBuilder};
 mod runninghub;
 struct Service(Mutex<Option<Child>>,String);
 fn ready()->bool{
@@ -33,26 +33,26 @@ fn main(){
  .invoke_handler(tauri::generate_handler![choose_directory,open_path,reveal_file,runninghub::runninghub_pick_file,runninghub::runninghub_open,runninghub::runninghub_bounds,runninghub::runninghub_action,runninghub::runninghub_report])
  .setup(|app|{
   if std::env::args().any(|a|a=="--quit"){app.handle().exit(0);return Ok(());}
-  let menu=MenuBuilder::new(app).text("open","打开墨流 / Open Studio").text("pause","暂停全部自动化").separator().text("exit","退出 / Exit").build()?;
+  let menu=MenuBuilder::new(app).text("open","打开末流资源管理器").separator().text("exit","退出 / Exit").build()?;
   let icon=tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png"))?;
-  TrayIconBuilder::new().icon(icon).tooltip("墨流 · Moflow Studio").menu(&menu).on_menu_event(|app,e|match e.id().as_ref(){"open"=>{if let Some(w)=app.get_window("main"){let _=w.show();let _=w.set_focus();}},"pause"=>{let _=app.emit("pause-all",());},"exit"=>app.exit(0),_=>{}}).build(app)?;
+  TrayIconBuilder::new().icon(icon).tooltip("Atelier Bleu").menu(&menu).on_menu_event(|app,e|match e.id().as_ref(){"open"=>{if let Some(w)=app.get_window("main"){let _=w.show();let _=w.set_focus();}},"exit"=>app.exit(0),_=>{}}).build(app)?;
   if !ready(){
    let exe=std::env::current_exe()?;let direct=exe.parent().unwrap().join("moflow-service.exe");let resource=app.path().resource_dir()?.join("moflow-service.exe");let binary=if direct.exists(){direct}else{resource};
-   if !binary.exists(){return Err("本地服务程序缺失，请完整解压墨流文件夹".into())}
+   if !binary.exists(){return Err("本地服务程序缺失，请完整解压 Atelier Bleu 文件夹".into())}
    let mut command=Command::new(binary);command.current_dir(exe.parent().unwrap()).env("MOFLOW_CONTROL_TOKEN",&app.state::<Service>().1);
    #[cfg(windows)]{use std::os::windows::process::CommandExt;command.creation_flags(0x08000000);}
    let child=command.spawn()?;*app.state::<Service>().0.lock().unwrap()=Some(child);
   }
-  let mut builder=tauri::WebviewWindowBuilder::new(app,"main",tauri::WebviewUrl::App("index.html".into())).title("墨流 · Moflow Studio").theme(Some(tauri::Theme::Dark)).inner_size(1380.,940.).min_inner_size(760.,600.).visible(false);
+  let mut builder=tauri::WebviewWindowBuilder::new(app,"main",tauri::WebviewUrl::App("index.html".into())).title("末流资源管理器").maximized(true).disable_drag_drop_handler().inner_size(1380.,940.).min_inner_size(760.,600.).visible(false);
   if let Ok(port)=std::env::var("MOFLOW_UI_DEBUG_PORT"){if port.parse::<u16>().is_ok(){builder=builder.additional_browser_args(&format!("--remote-debugging-port={port}"));}}
   let window=builder.build()?;
   let handle=app.handle().clone();std::thread::spawn(move||{
    for _ in 0..120{if ready(){let _=window.navigate("http://127.0.0.1:7861".parse().unwrap());let _=window.show();return;}std::thread::sleep(Duration::from_millis(500));}
-   rfd::MessageDialog::new().set_title("墨流启动失败").set_description("本地服务未能就绪。请检查7861端口及 D:\\素材采集\\studio\\data 中的运行文件。").show();handle.exit(1);
+   rfd::MessageDialog::new().set_title("Atelier Bleu 启动失败").set_description("本地服务未能就绪。请检查7861端口及 D:\\素材采集\\studio\\data 中的运行文件。").show();handle.exit(1);
   });Ok(())
  })
  .on_window_event(|window,event|{if window.label()=="main"{if let tauri::WindowEvent::CloseRequested{api,..}=event{api.prevent_close();let _=window.hide();}}})
- .build(tauri::generate_context!()).expect("墨流桌面启动失败")
+ .build(tauri::generate_context!()).expect("Atelier Bleu 启动失败")
  .run(|app,event|{if let tauri::RunEvent::Exit=event{if let Some(mut child)=app.state::<Service>().0.lock().unwrap().take(){
   if let Ok(mut socket)=TcpStream::connect("127.0.0.1:7861"){let _=socket.write_all(format!("POST /api/v1/system/exit HTTP/1.0\r\nHost: 127.0.0.1\r\nX-Moflow-Control: {}\r\nContent-Length: 0\r\n\r\n",app.state::<Service>().1).as_bytes());}
   for _ in 0..200{if child.try_wait().ok().flatten().is_some(){return;}std::thread::sleep(Duration::from_millis(100));}let _=child.kill();let _=child.wait();

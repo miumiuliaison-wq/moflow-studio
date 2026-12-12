@@ -18,6 +18,7 @@ from .production import Production
 from .library import Library
 from .chat import Chat
 from .studio import Studio
+from .libreget_adapter import LibreGetAdapter, is_external_url
 
 def tool_path(name):
     bundled=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent.parent))/'media-tools'/(name+'.exe')
@@ -42,6 +43,7 @@ class Engine:
         self.library=Library(self)
         self.chat=Chat(self)
         self.studio=Studio(self)
+        self.libreget=LibreGetAdapter()
     async def start(self):
         os.environ['LANGCHAIN_TRACING_V2']='false';os.environ['LANGSMITH_TRACING']='false'
         self.chat.recover()
@@ -160,9 +162,46 @@ class Engine:
             _,err=await asyncio.wait_for(proc.communicate(),300)
             if proc.returncode:raise ValueError('视频解码校验失败')
         return data
+    async def _download_external(self,url,payload,identifier):
+        settings=self.db.settings();temporary=ROOT/'tmp'/f'lg-{identifier}';temporary.mkdir(parents=True,exist_ok=True)
+        try:
+            self.db.update_job(identifier,'running','正在通过 LibreGet 引擎拉取全网素材',.2)
+            result=await self.libreget.download(url,temporary,prefix=identifier[:8])
+            downloaded=Path(result['path']);media=result['media']
+            self.check_job(identifier)
+            ext=downloaded.suffix.lower()
+            kind='image' if ext in {'.jpg','.jpeg','.png','.webp','.bmp','.gif'} else 'video'
+            if kind=='video':
+                metadata=await self.probe(downloaded,False) if tool_path('ffprobe') else {'format':{'filename':downloaded.name},'streams':[]}
+                suffix=ext if ext in {'.mp4','.mov','.webm','.mkv','.m4v'} else '.mp4'
+            else:
+                with Image.open(downloaded) as im:im.verify()
+                with Image.open(downloaded) as im:metadata={'width':im.width,'height':im.height};suffix='.'+('jpg' if im.format=='JPEG' else im.format.lower())
+            def hash_file():
+                with downloaded.open('rb') as stream:return hashlib.file_digest(stream,'sha256').hexdigest()
+            digest=await asyncio.to_thread(hash_file)
+            duplicates=self.db.query('SELECT id FROM assets WHERE sha=?',(digest,))
+            if duplicates:
+                self.db.update_job(identifier,'completed','全网素材已在资料库，已跳过重复下载',1,{**payload,'asset_ids':[duplicates[0]['id']]})
+                return [duplicates[0]['id']]
+            date=datetime.now().strftime('%Y-%m-%d');folder=Path(settings.storage_root)/('视频' if kind=='video' else '图片')/'墨流'/'全网'/date/clean(media.get('platform') or 'web');folder.mkdir(parents=True,exist_ok=True)
+            filename=clean(f"{media.get('author','web')}_{media.get('title','')[:45]}_{media.get('id','')[:24]}")+suffix
+            dest=folder/filename
+            if dest.exists():dest=folder/(dest.stem+'_'+identifier[:8]+suffix)
+            self.db.check_space(downloaded.stat().st_size)
+            shutil.move(str(downloaded),str(dest));asset_id=uid();size=dest.stat().st_size
+            self.db.execute('INSERT INTO assets VALUES(?,?,?,?,?,?,?,?,?)',(asset_id,'libreget:'+digest[:16],kind,str(dest),digest,size,now(),0,json.dumps({'media':media,'probe':metadata,'provider':'libreget'},ensure_ascii=False)))
+            if settings.save_metadata:dest.with_suffix(dest.suffix+'.json').write_text(json.dumps(media,ensure_ascii=False,indent=2),encoding='utf-8')
+            self.db.event('download',asset_id,'全网下载完成：'+media.get('title',url))
+            self.db.update_job(identifier,'completed','已保存到素材库（LibreGet）',1,{**payload,'asset_ids':[asset_id]})
+            return [asset_id]
+        finally:
+            shutil.rmtree(temporary,ignore_errors=True)
     async def download(self,payload,identifier):
         async with self.sem:
             account=payload.get('account','default');source=payload.get('input') or payload.get('media',{}).get('id')
+            if isinstance(source,str) and is_external_url(source):
+                return await self._download_external(source.strip(),payload,identifier)
             media=payload.get('media') or await self.platform.detail(source,account)
             existing=self.db.query('SELECT id FROM assets WHERE source_id=? AND imported=0',(media['id'],))
             if existing:

@@ -1,1 +1,22 @@
-{"identifier":"main","description":"Moflow local desktop window","webviews":["main"],"remote":{"urls":["http://127.0.0.1:7861/*"]},"permissions":["core:default","workspace-files","runninghub-browser"]}
+{
+  "identifier": "main",
+  "description": "Atelier Bleu local desktop window",
+  "webviews": [
+    "main"
+  ],
+  "remote": {
+    "urls": [
+      "http://127.0.0.1:7861/*"
+    ]
+  },
+  "permissions": [
+    "core:default",
+    "workspace-files",
+    "runninghub-browser",
+    "core:window:allow-start-dragging",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-internal-toggle-maximize"
+  ]
+}

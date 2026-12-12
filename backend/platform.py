@@ -13,6 +13,7 @@ def walk(value):
         elif isinstance(node,list): pending.extend(node)
 
 def normalize(value):
+    from .viral_ranker import extract_hashtags, score_douyin
     out={}
     for n in walk(value):
         identifier=n.get('aweme_id'); video=n.get('video')
@@ -23,14 +24,31 @@ def normalize(value):
         streams.extend((video.get('download_addr') or {}).get('url_list') or [])
         images=[(x.get('url_list') or [])[-1] for x in n.get('images') or [] if x.get('url_list')]
         cover=(video.get('origin_cover') or video.get('cover') or {}).get('url_list') or []
-        out[str(identifier)]={'id':str(identifier),'title':n.get('desc',''),'author':author.get('nickname',''),'author_id':author.get('sec_uid',''),'author_gender':author.get('gender'),'source':f'https://www.douyin.com/video/{identifier}','urls':list(dict.fromkeys(streams)),'images':images,'cover':cover[-1] if cover else '', 'duration':video.get('duration',0)/1000,'width':video.get('width',0),'height':video.get('height',0),'stats':n.get('statistics') or {},'published':n.get('create_time')}
+        aweme_type=int(n.get('aweme_type') or 0)
+        media_type='carousel' if (aweme_type in {2,68} or (bool(images) and not streams)) else 'video'
+        desc=str(n.get('desc') or '')
+        extra_tags=[str(x.get('hashtag_name') or '') for x in (n.get('text_extra') or []) if isinstance(x,dict) and x.get('hashtag_name')]
+        hashtags=extract_hashtags(desc,extra_tags)
+        stats=n.get('statistics') or {}
+        published=n.get('create_time')
+        viral_score,ratios=score_douyin(stats,published)
+        src_kind='note' if media_type=='carousel' else 'video'
+        out[str(identifier)]={
+            'id':str(identifier),'title':desc,'caption_full':desc,'hashtags':hashtags,
+            'aweme_type':aweme_type,'media_type':media_type,
+            'author':author.get('nickname',''),'author_id':author.get('sec_uid',''),'author_gender':author.get('gender'),
+            'source':f'https://www.douyin.com/{src_kind}/{identifier}','urls':list(dict.fromkeys(streams)),'images':images,
+            'cover':cover[-1] if cover else (images[0] if images else ''),
+            'duration':video.get('duration',0)/1000,'width':video.get('width',0),'height':video.get('height',0),
+            'stats':stats,'published':published,'viral_score':viral_score,'engagement_ratios':ratios,
+        }
     return list(out.values())
 
 DOM = r'''() => {
  const records=[],users=[],data=[];
  for(const a of document.querySelectorAll('a[href]')){
-  const m=a.href.match(/\/video\/(\d+)/);const img=a.querySelector('img');
-  if(m)records.push({id:m[1],source:a.href,title:(a.innerText||img?.alt||'').slice(0,500),cover:img?.currentSrc||'',urls:[],images:[]});
+  const m=a.href.match(/\/(?:video|note)\/(\d+)/);const img=a.querySelector('img');
+  if(m)records.push({id:m[1],source:a.href,title:(a.innerText||img?.alt||'').slice(0,500),cover:img?.currentSrc||'',urls:[],images:[],media_type:a.href.includes('/note/')?'carousel':'video'});
   const u=a.href.match(/\/user\/([^/?]+)/);if(u)users.push({id:u[1],name:(a.innerText||img?.alt||'').slice(0,160),avatar:img?.currentSrc||''});
   let f=a[Object.keys(a).find(k=>k.startsWith('__reactFiber'))];
   for(let i=0;f&&i<10;i++,f=f.return){const v=f.memoizedProps?.awemeInfo;if(v){try{data.push(JSON.parse(JSON.stringify(v)))}catch{}break;}}
@@ -39,6 +57,13 @@ DOM = r'''() => {
  const s=document.getElementById('RENDER_DATA');if(s)try{data.push(JSON.parse(decodeURIComponent(s.textContent)))}catch{}
  return {records,users,data};
 }'''
+
+def quality_profile_url(sec_uid):
+    """Build the public profile URL from an observed account identifier."""
+    if isinstance(sec_uid, str) and re.fullmatch(r"[A-Za-z0-9_-]{8,160}", sec_uid):
+        return "https://www.douyin.com/user/" + sec_uid
+    return ""
+
 
 class Douyin:
     def __init__(self,store:Store):
@@ -215,6 +240,63 @@ class Douyin:
                     raise Unsupported('搜索页没有提供可解析的结果，可能尚未加载或需要平台验证；不能将此状态当作候选不足')
             if found:self.verified(account,'search_users' if kind=='user' else 'search',keyword)
             return found
+    async def smart_search(
+        self,
+        keyword,
+        account='default',
+        *,
+        media_type='all',
+        sort_type='1',
+        publish_time='180',
+        count=30,
+    ):
+        """Algorithm-aware Douyin search supporting videos + aweme_type=68 carousels ranked by viral_score."""
+        async with self.lock(account):
+            await self.page(account)
+            await asyncio.sleep(max(0, self.db.settings().request_interval - (time.monotonic() - self.last.get(account, 0))))
+            self.last[account] = time.monotonic()
+            content_type = '1' if media_type == 'video' else ('2' if media_type == 'carousel' else '0')
+            filters = json.dumps({
+                'sort_type': str(sort_type),
+                'publish_time': str(publish_time),
+                'filter_duration': '0',
+                'search_range': '0',
+                'content_type': content_type,
+            }, separators=(',', ':'))
+            rows = []
+            try:
+                data = await self.read_native(
+                    'search', account, keyword=keyword, count=min(max(int(count), 10), 50),
+                    is_filter_search=1, filter_selected=filters, request_timeout=10, attempts=1,
+                )
+                rows = normalize(data)
+            except LoginRequired:
+                raise
+            except Exception as error:
+                self.db.event('adapter', account, '抖音算法搜索接口回退搜索页：' + type(error).__name__)
+
+            if not rows:
+                page = await self.page(account)
+                tab = 'general' if media_type in {'all', 'carousel'} else 'video'
+                url = f'https://www.douyin.com/search/{quote(keyword)}?type={tab}&sort_type={sort_type}&publish_time={publish_time}'
+                await self.goto(page, url, account, settle=2200, timeout=20000)
+                collected = {}
+                for _ in range(4):
+                    dom = await page.evaluate(DOM, isolated_context=False)
+                    for row in self.media.get(account, []) + [r for d in dom['data'] for r in normalize(d)]:
+                        collected[row['id']] = row
+                    await self.gate(page, account, bool(collected))
+                    if len(collected) >= count:
+                        break
+                    await page.mouse.wheel(0, 1500)
+                    await page.wait_for_timeout(1200)
+                rows = list(collected.values())
+
+            if media_type in {'video', 'carousel'}:
+                rows = [r for r in rows if r.get('media_type') == media_type]
+            rows.sort(key=lambda x: float(x.get('viral_score') or 0.0), reverse=True)
+            return rows[:count]
+
     async def recommendation_search(self,keyword,account='default'):
         async with self.lock(account):
             # Reuse the authenticated browser without reopening the homepage.
